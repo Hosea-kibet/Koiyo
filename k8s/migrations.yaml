@@ -1,0 +1,111 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrations
+  namespace: real-estate
+spec:
+  template:
+    spec:
+      containers:
+      - name: migrations
+        image: migrate/migrate:v4.17.0
+        command: 
+        - migrate
+        - -path
+        - /migrations
+        - -database
+        - "postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=$(DB_SSL_MODE)"
+        - up
+        env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: real-estate-config
+              key: DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: real-estate-config
+              key: DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: real-estate-config
+              key: DB_NAME
+        - name: DB_SSL_MODE
+          valueFrom:
+            configMapKeyRef:
+              name: real-estate-config
+              key: DB_SSL_MODE
+        - name: DB_USER
+          valueFrom:
+            secretKeyRef:
+              name: real-estate-secrets
+              key: DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: real-estate-secrets
+              key: DB_PASSWORD
+        volumeMounts:
+        - name: migrations-volume
+          mountPath: /migrations
+      volumes:
+      - name: migrations-volume
+        configMap:
+          name: migrations-config
+      restartPolicy: OnFailure
+  backoffLimit: 3
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: migrations-config
+  namespace: real-estate
+data:
+  000001_create_agents_table.up.sql: |
+    CREATE TABLE IF NOT EXISTS agents (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(255) NOT NULL,
+        email VARCHAR(255) UNIQUE NOT NULL,
+        phone VARCHAR(50),
+        license_number VARCHAR(100),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        deleted_at TIMESTAMP WITH TIME ZONE
+    );
+
+    -- Create index for soft deletes
+    CREATE INDEX IF NOT EXISTS idx_agents_deleted_at ON agents(deleted_at);
+  000001_create_agents_table.down.sql: |
+    DROP TABLE IF EXISTS agents;
+  000002_create_properties_table.up.sql: |
+    CREATE TABLE IF NOT EXISTS properties (
+        id SERIAL PRIMARY KEY,
+        title VARCHAR(255) NOT NULL,
+        description TEXT,
+        price NUMERIC(15,2) NOT NULL,
+        bedrooms INTEGER DEFAULT 0,
+        bathrooms INTEGER DEFAULT 0,
+        area NUMERIC(10,2),
+        property_type VARCHAR(50) DEFAULT 'house',
+        status VARCHAR(50) DEFAULT 'available',
+        address TEXT,
+        city VARCHAR(100),
+        state VARCHAR(100),
+        zip_code VARCHAR(20),
+        country VARCHAR(100) DEFAULT 'Kenya',
+        agent_id INTEGER REFERENCES agents(id) ON DELETE SET NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        deleted_at TIMESTAMP WITH TIME ZONE
+    );
+
+    -- Create indexes
+    CREATE INDEX IF NOT EXISTS idx_properties_deleted_at ON properties(deleted_at);
+    CREATE INDEX IF NOT EXISTS idx_properties_agent_id ON properties(agent_id);
+    CREATE INDEX IF NOT EXISTS idx_properties_status ON properties(status);
+    CREATE INDEX IF NOT EXISTS idx_properties_price ON properties(price);
+    CREATE INDEX IF NOT EXISTS idx_properties_city ON properties(city);
+  000002_create_properties_table.down.sql: |
+    DROP TABLE IF EXISTS properties;
